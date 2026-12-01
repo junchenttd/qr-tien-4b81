@@ -510,6 +510,18 @@ $('cancel-b').onclick = () => { showAmount(); amountEl.focus(); };
 $('ok-b').onclick = () => { amountEl.value = ''; showAmount(); };
 
 showAmount();
+
+// mở thẳng tới QR: ...?amount=50000
+const preset = new URLSearchParams(location.search).get('amount');
+if (preset && BANK.acc) {
+  const digits = digitsOf(preset);
+  if (digits) {
+    const amount = Number(digits);
+    amountEl.value = amount.toLocaleString('vi-VN');
+    renderQr(amount);
+    setStep('qr');
+  }
+}
 </script>
 </body>
 </html>

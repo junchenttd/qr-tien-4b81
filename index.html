@@ -4,92 +4,105 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
-<meta name="robots" content="noindex, nofollow">
 <title>QR theo số tiền</title>
 <style>
   :root {
-    --fg: #111; --muted: #6b7280; --line: #e6e8ec; --bg: #f6f7f9; --card: #fff; --accent: #0b63f6;
+    --fg: #111; --muted: #6b7280; --line: #e6e8ec; --bg: #eef0f4; --card: #fff;
+    --accent: #0b63f6; --ghost: #f1f3f7;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --fg: #f2f2f5; --muted: #9aa1ab; --line: #2a2d33; --bg: #14161a; --card: #1d2026; --accent: #4d8dff; }
+    :root { --fg: #f2f2f5; --muted: #9aa1ab; --line: #2a2d33; --bg: #0e1013; --card: #1d2026; --accent: #4d8dff; --ghost: #262a31; }
   }
-  * { box-sizing: border-box; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
   body {
-    margin: 0;
+    margin: 0; overflow: hidden;
     background: var(--bg); color: var(--fg);
-    font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    -webkit-text-size-adjust: 100%;
-    padding: calc(12px + env(safe-area-inset-top)) 14px calc(18px + env(safe-area-inset-bottom));
+    font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    display: flex; align-items: center; justify-content: center;
+    padding: max(10px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom));
   }
-  main { max-width: 420px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
 
   .card {
-    background: var(--card); border-radius: 16px; border: 1px solid var(--line);
-    padding: 14px;
+    width: min(94vw, 360px); max-height: 100%;
+    background: var(--card); border-radius: 22px;
+    box-shadow: 0 12px 40px rgba(0,0,0,.16);
+    display: flex; flex-direction: column; overflow: hidden;
+    padding: 18px;
   }
-  .qr-card { display: flex; flex-direction: column; align-items: center; gap: 12px; }
-  canvas { width: 100%; max-width: 252px; height: auto; image-rendering: pixelated; display: none; background: #fff; border-radius: 6px; }
-  canvas.on { display: block; }
-  .placeholder { color: var(--muted); font-size: 14px; text-align: center; margin: 0; padding: 28px 8px; }
 
-  dl { margin: 0; display: grid; gap: 0; width: 100%; }
-  dl > div { display: flex; align-items: baseline; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); }
-  dl > div:first-child { border-top: 0; padding-top: 0; }
-  dt { flex: 0 0 auto; color: var(--muted); font-size: 13px; }
+  .step { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+  .step[hidden] { display: none; }
+
+  /* ---- bước 1: nhập tiền ---- */
+  .prompt { color: var(--muted); font-size: 14px; text-align: center; margin: 0 0 4px; }
+  .amount-tap {
+    flex: 1; min-height: 92px; display: flex; align-items: center; justify-content: center; gap: 8px;
+    cursor: text;
+  }
+  #amount {
+    width: 100%; border: 0; background: transparent; color: var(--fg); text-align: center;
+    font-family: inherit; font-weight: 700; font-size: 44px; line-height: 1.1;
+    letter-spacing: -1.5px; padding: 0; outline: none; font-variant-numeric: tabular-nums;
+  }
+  #amount::placeholder { color: #c9ced8; }
+  .hint { color: var(--muted); font-size: 13px; text-align: center; margin: 6px 0 0; min-height: 18px; }
+
+  /* ---- bước 2: QR + thông tin ---- */
+  .qr-wrap { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 2px 0 12px; }
+  canvas { max-width: 100%; max-height: 100%; width: auto; height: auto; border-radius: 4px; }
+
+  dl { margin: 0 0 4px; display: grid; }
+  dl > div { display: flex; align-items: baseline; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+  dl > div:first-child { border-top: 0; }
+  dt { flex: 0 0 auto; color: var(--muted); font-size: 14px; }
   dd { flex: 1; margin: 0; text-align: right; font-weight: 600; font-size: 15px; word-break: break-word; }
-  #d-amount { font-size: 18px; }
+  #d-amount { font-size: 17px; }
 
-  label > span { display: block; font-size: 13px; color: var(--muted); margin: 0 0 6px 4px; }
-  .field { display: flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 13px; padding: 11px 13px; }
-  .field:focus-within { border-color: var(--accent); }
-  input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--fg); font: 600 21px/1.2 inherit; padding: 0; outline: none; }
-  #memo { font-size: 16px; font-weight: 400; }
-  .unit { color: var(--muted); font-weight: 600; }
-
-  .actions { display: flex; gap: 8px; }
-  .actions button { flex: 1; padding: 13px; border-radius: 13px; border: 1px solid var(--line); background: var(--card); color: var(--fg); font: 600 15px/1 inherit; cursor: pointer; }
-  .actions button:disabled { opacity: .45; cursor: default; }
-  .actions .primary { background: var(--accent); border-color: transparent; color: #fff; }
-  .note { margin: 0; font-size: 12px; color: var(--muted); padding: 0 4px; }
+  /* ---- nút ---- */
+  .actions { display: flex; gap: 10px; margin-top: 14px; }
+  .actions button {
+    flex: 1; padding: 16px; border-radius: 14px; border: 0; cursor: pointer;
+    font-family: inherit; font-weight: 600; font-size: 16px; line-height: 1;
+    background: var(--ghost); color: var(--fg);
+  }
+  .actions .primary { background: var(--accent); color: #fff; }
+  .actions button:active { transform: scale(.98); }
+  .actions button[disabled] { opacity: .4; }
 </style>
 </head>
 <body>
-<main>
-  <div class="card qr-card">
-    <canvas id="qr" role="img" aria-label="Mã QR chuyển khoản"></canvas>
-    <p class="placeholder" id="placeholder">Nhập số tiền để tạo mã QR</p>
-    <dl id="details" hidden>
+<div class="card">
+  <section class="step" id="step-amount">
+    <p class="prompt">Nhập số tiền (đ)</p>
+    <label class="amount-tap" for="amount">
+      <input id="amount" inputmode="numeric" autocomplete="off" placeholder="0" enterkeyhint="done" aria-label="Số tiền">
+    </label>
+    <p class="hint" id="hint"></p>
+    <div class="actions">
+      <button id="cancel-a" type="button">Huỷ</button>
+      <button id="ok-a" type="button" class="primary">Xong</button>
+    </div>
+  </section>
+
+  <section class="step" id="step-qr" hidden>
+    <div class="qr-wrap"><canvas id="qr" role="img" aria-label="Mã QR chuyển khoản"></canvas></div>
+    <dl>
       <div><dt>Số tiền</dt><dd id="d-amount"></dd></div>
       <div><dt>Nội dung CK</dt><dd id="d-memo"></dd></div>
       <div><dt>Chủ tài khoản</dt><dd id="d-holder"></dd></div>
       <div><dt>Số tài khoản</dt><dd id="d-acc"></dd></div>
       <div><dt>Ngân hàng</dt><dd id="d-bank"></dd></div>
     </dl>
-  </div>
-
-  <label>
-    <span>Số tiền</span>
-    <div class="field">
-      <input id="amount" inputmode="numeric" autocomplete="off" placeholder="0" enterkeyhint="done" aria-label="Số tiền">
-      <span class="unit">đ</span>
+    <div class="actions">
+      <button id="cancel-b" type="button">Huỷ</button>
+      <button id="ok-b" type="button" class="primary">Xong</button>
     </div>
-  </label>
-
-  <label>
-    <span>Nội dung chuyển khoản</span>
-    <div class="field">
-      <input id="memo" maxlength="40" autocomplete="off" value="Chuyen khoan" aria-label="Nội dung chuyển khoản">
-    </div>
-  </label>
-  <p class="note" id="note" hidden></p>
-
-  <div class="actions">
-    <button class="primary" id="save" disabled>Lưu ảnh QR</button>
-    <button id="copy" disabled>Sao chép mã</button>
-  </div>
-</main>
+  </section>
+</div>
 
 <script>
+
 
 // VietQR payload + QR encoder (byte mode, ECC level M, versions 1-10).
 // No dependencies. Runs in browser and Bun.
@@ -376,6 +389,8 @@ if (typeof module !== 'undefined') module.exports = { crc16, tlv, vietqrPayload,
 
 
 
+
+
 const DEFAULT_BANK = { bin: '', acc: '', label: '', holder: '' };
 const MAX_DIGITS = 12, MEMO_MAX = 25;
 
@@ -400,45 +415,24 @@ function readBank() {
 
 const BANK = readBank();
 const $ = id => document.getElementById(id);
-const store = {
-  getMemo() { try { return localStorage.getItem('vietqr.memo'); } catch { return null; } },
-  setMemo(v) { try { localStorage.setItem('vietqr.memo', v); } catch {} },
-};
 
-const amountEl = $('amount'), memoEl = $('memo'), canvas = $('qr');
-const detailsEl = $('details'), phEl = $('placeholder'), noteEl = $('note');
-const saveBtn = $('save'), copyBtn = $('copy');
+const MEMO = (() => {
+  const raw = new URLSearchParams(location.hash.slice(1)).get('memo')
+    || (() => { try { return localStorage.getItem('vietqr.memo'); } catch { return null; } })()
+    || 'Chuyen khoan';
+  return raw.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D')
+    .replace(/[^A-Za-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MEMO_MAX);
+})();
+
+const amountEl = $('amount'), canvas = $('qr'), hintEl = $('hint');
+const stepAmount = $('step-amount'), stepQr = $('step-qr');
 
 function digitsOf(str) {
   return str.replace(/\D+/g, '').replace(/^0+(?=\d)/, '').slice(0, MAX_DIGITS);
 }
 
-function asciiMemo(str) {
-  return str.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D')
-    .replace(/[^A-Za-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MEMO_MAX);
-}
-
-function render() {
-  const digits = digitsOf(amountEl.value);
-  const formatted = digits ? Number(digits).toLocaleString('vi-VN') : '';
-  if (amountEl.value !== formatted) amountEl.value = formatted;
-
-  const amount = Number(digits);
-  const rawMemo = memoEl.value;
-  const memo = asciiMemo(rawMemo);
-  store.setMemo(rawMemo);
-
-  if (!amount || !BANK.acc) {
-    canvas.classList.remove('on');
-    detailsEl.hidden = true;
-    phEl.hidden = false;
-    phEl.textContent = BANK.acc ? 'Nhập số tiền để tạo mã QR' : 'Chưa có số tài khoản nhận tiền';
-    noteEl.hidden = true;
-    saveBtn.disabled = copyBtn.disabled = true;
-    return;
-  }
-
-  const payload = vietqrPayload(BANK.acc, BANK.bin, amount, memo);
+function renderQr(amount) {
+  const payload = vietqrPayload(BANK.acc, BANK.bin, amount, MEMO);
   const { size, modules } = encodeQR(payload);
   const scale = 8, quiet = 4, dim = (size + quiet * 2) * scale;
   canvas.width = canvas.height = dim;
@@ -451,67 +445,57 @@ function render() {
       if (modules[y * size + x]) ctx.fillRect((x + quiet) * scale, (y + quiet) * scale, scale, scale);
     }
   }
-
   $('d-amount').textContent = amount.toLocaleString('vi-VN') + ' đ';
-  $('d-memo').textContent = memo || '—';
+  $('d-memo').textContent = MEMO || '—';
   $('d-holder').textContent = BANK.holder || '—';
   $('d-acc').textContent = BANK.acc;
   $('d-bank').textContent = BANK.label || '—';
-
-  const stripped = memo !== rawMemo.replace(/\s+/g, ' ').trim();
-  noteEl.hidden = !stripped;
-  if (stripped) noteEl.textContent = 'QR dùng nội dung không dấu: “' + memo + '”';
-
-  canvas.classList.add('on');
-  detailsEl.hidden = false;
-  phEl.hidden = true;
-  saveBtn.disabled = copyBtn.disabled = false;
   canvas.dataset.payload = payload;
-  canvas.dataset.amount = String(amount);
 }
 
-amountEl.addEventListener('input', render);
-amountEl.addEventListener('keydown', e => { if (e.key === 'Enter') amountEl.blur(); });
-memoEl.addEventListener('input', render);
+function setStep(step) {
+  stepAmount.hidden = step !== 'amount';
+  stepQr.hidden = step !== 'qr';
+}
 
-saveBtn.onclick = () => {
-  if (!canvas.dataset.payload) return;
-  canvas.toBlob(blob => {
-    if (!blob) return;
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'QR-' + canvas.dataset.amount + '.png';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-  }, 'image/png');
+function showAmount() {
+  hintEl.textContent = '';
+  setStep('amount');
+}
+
+amountEl.addEventListener('input', () => {
+  const digits = digitsOf(amountEl.value);
+  const formatted = digits ? Number(digits).toLocaleString('vi-VN') : '';
+  if (amountEl.value !== formatted) amountEl.value = formatted;
+  if (digits) hintEl.textContent = '';
+});
+
+amountEl.addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); $('ok-a').click(); }
+});
+
+$('cancel-a').onclick = () => {
+  amountEl.value = '';
+  amountEl.blur();
+  hintEl.textContent = '';
 };
 
-copyBtn.onclick = async () => {
-  const text = canvas.dataset.payload;
-  if (!text) return;
-  try {
-    await navigator.clipboard.writeText(text);
-  } catch {
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    document.body.appendChild(ta);
-    ta.select();
-    document.execCommand('copy');
-    ta.remove();
+$('ok-a').onclick = () => {
+  const amount = Number(digitsOf(amountEl.value));
+  if (!amount) {
+    hintEl.textContent = 'Nhập số tiền trước đã';
+    amountEl.focus();
+    return;
   }
-  const old = copyBtn.textContent;
-  copyBtn.textContent = 'Đã chép';
-  setTimeout(() => { copyBtn.textContent = old; }, 1200);
+  amountEl.blur();
+  renderQr(amount);
+  setStep('qr');
 };
 
-memoEl.value = store.getMemo() ?? 'Chuyen khoan';
-const hashMemo = new URLSearchParams(location.hash.slice(1)).get('memo');
-if (hashMemo) memoEl.value = hashMemo;
-const searchAmount = new URLSearchParams(location.search).get('amount');
-if (searchAmount) amountEl.value = searchAmount;
-render();
+$('cancel-b').onclick = () => { showAmount(); amountEl.focus(); };
+$('ok-b').onclick = () => { amountEl.value = ''; showAmount(); };
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+showAmount();
 </script>
 </body>
 </html>

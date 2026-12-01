@@ -1,13 +1,27 @@
-const CACHE = 'vietqr-v1';
-self.addEventListener('install', e => { self.skipWaiting(); });
-self.addEventListener('activate', e => { e.waitUntil(self.clients.claim()); });
+const CACHE = 'vietqr-v2';
+
+self.addEventListener('install', e => self.skipWaiting());
+
+self.addEventListener('activate', e => e.waitUntil((async () => {
+  const keys = await caches.keys();
+  await Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)));
+  await self.clients.claim();
+})()));
+
 self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET') return;
-  e.respondWith(
-    fetch(e.request).then(res => {
-      const copy = res.clone();
-      caches.open(CACHE).then(c => c.put(e.request, copy)).catch(() => {});
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  const navigation = req.mode === 'navigate';
+  e.respondWith((async () => {
+    try {
+      const res = await fetch(navigation ? req.url : req, navigation ? { cache: 'no-store', credentials: 'same-origin' } : {});
+      if (res && res.ok) {
+        const cache = await caches.open(CACHE);
+        cache.put(req, res.clone()).catch(() => {});
+      }
       return res;
-    }).catch(() => caches.match(e.request))
-  );
+    } catch {
+      return (await caches.match(req)) || Response.error();
+    }
+  })());
 });

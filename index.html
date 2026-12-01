@@ -416,8 +416,13 @@ function readBank() {
     return cfg;
   }
   try {
-    const saved = localStorage.getItem('vietqr.bank');
-    if (saved) return JSON.parse(saved);
+    const saved = JSON.parse(localStorage.getItem('vietqr.bank') || 'null');
+    if (saved) return {
+      bin: saved.bin || DEFAULT_BANK.bin,
+      acc: saved.acc || DEFAULT_BANK.acc,
+      label: saved.label || DEFAULT_BANK.label,
+      holder: saved.holder || DEFAULT_BANK.holder,
+    };
   } catch {}
   return DEFAULT_BANK;
 }

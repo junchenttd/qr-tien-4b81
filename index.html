@@ -1,0 +1,538 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<meta name="robots" content="noindex, nofollow">
+<title>QR theo số tiền</title>
+<style>
+  :root {
+    --fg: #111; --muted: #6b7280; --line: #e5e7eb; --bg: #f6f7f9; --card: #fff; --accent: #0b63f6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --fg: #f2f2f5; --muted: #9aa1ab; --line: #2a2d33; --bg: #14161a; --card: #1d2026; --accent: #4d8dff; }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg); color: var(--fg);
+    font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    -webkit-text-size-adjust: 100%;
+    padding: max(16px, env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom));
+    display: flex; justify-content: center;
+  }
+  main { width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: 16px; }
+  .qr-card {
+    background: #fff; border-radius: 18px; padding: 14px;
+    display: flex; flex-direction: column; align-items: center; gap: 10px;
+    box-shadow: 0 1px 2px rgba(0,0,0,.06), 0 8px 24px rgba(0,0,0,.06);
+    min-height: 260px; justify-content: center;
+  }
+  canvas { width: 100%; max-width: 300px; height: auto; image-rendering: pixelated; display: none; }
+  canvas.on { display: block; }
+  .placeholder { color: #8b9096; font-size: 15px; text-align: center; margin: 0; padding: 40px 8px; }
+  .amount-tag { color: #111; font-weight: 600; font-size: 19px; letter-spacing: .2px; margin: 0; }
+  .sub { color: #6b7280; font-size: 13px; margin: 0; text-align: center; }
+  label { display: block; }
+  label > span { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  .field {
+    display: flex; align-items: center; gap: 8px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px;
+  }
+  .field:focus-within { border-color: var(--accent); }
+  input {
+    flex: 1; min-width: 0; border: 0; background: transparent; color: var(--fg);
+    font: 600 22px/1.2 inherit; padding: 0; outline: none;
+  }
+  #memo { font-size: 16px; font-weight: 400; }
+  .unit { color: var(--muted); font-weight: 600; }
+  .chips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .chips button {
+    padding: 9px 6px; border-radius: 999px;
+    border: 1px solid var(--line); background: var(--card); color: var(--fg);
+    font: 500 14px/1 inherit; cursor: pointer;
+  }
+  .chips button:active { transform: scale(.97); }
+  .actions { display: flex; gap: 8px; }
+  .actions button {
+    flex: 1; padding: 13px; border-radius: 14px; border: 1px solid var(--line);
+    background: var(--card); color: var(--fg); font: 600 15px/1 inherit; cursor: pointer;
+  }
+  .actions button:disabled { opacity: .45; cursor: default; }
+  .actions .primary { background: var(--accent); border-color: transparent; color: #fff; }
+  .meta { margin: 0; text-align: center; font-size: 12px; color: var(--muted); word-break: break-word; }
+  .note { margin: 0; font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <div class="qr-card">
+    <canvas id="qr" role="img" aria-label="Mã QR chuyển khoản"></canvas>
+    <p class="placeholder" id="placeholder">Nhập số tiền để tạo mã QR</p>
+    <p class="amount-tag" id="tag" hidden></p>
+    <p class="sub" id="sub" hidden></p>
+  </div>
+
+  <label>
+    <span>Số tiền</span>
+    <div class="field">
+      <input id="amount" inputmode="numeric" autocomplete="off" placeholder="0" enterkeyhint="done" aria-label="Số tiền">
+      <span class="unit">đ</span>
+    </div>
+  </label>
+
+  <div class="chips" id="chips"></div>
+
+  <label>
+    <span>Nội dung chuyển khoản</span>
+    <div class="field">
+      <input id="memo" maxlength="40" autocomplete="off" value="Chuyen khoan" aria-label="Nội dung chuyển khoản">
+    </div>
+  </label>
+  <p class="note" id="note" hidden></p>
+
+  <div class="actions">
+    <button class="primary" id="save" disabled>Lưu ảnh QR</button>
+    <button id="copy" disabled>Sao chép mã</button>
+  </div>
+
+  <p class="meta" id="meta"></p>
+</main>
+
+<script>
+// VietQR payload + QR encoder (byte mode, ECC level M, versions 1-10).
+// No dependencies. Runs in browser and Bun.
+
+function crc16(str) {
+  let crc = 0xffff;
+  for (let i = 0; i < str.length; i++) {
+    crc ^= str.charCodeAt(i) << 8;
+    for (let b = 0; b < 8; b++) crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
+  }
+  return crc;
+}
+
+function tlv(tag, val) {
+  const n = val.length;
+  if (n > 99) throw new Error('tlv too long: ' + tag);
+  return tag + String(n).padStart(2, '0') + val;
+}
+
+// VietQR (EMVCo MPM + NAPAS). Field set matches what Vietnamese generators emit.
+function vietqrPayload(account, bin, amount, memo) {
+  let s = tlv('00', '01') + tlv('01', '12');
+  s += tlv('38', tlv('00', 'A000000727') + tlv('01', tlv('00', bin) + tlv('01', account)) + tlv('02', 'QRIBFTTA'));
+  s += tlv('53', '704');
+  if (amount > 0) s += tlv('54', String(amount));
+  s += tlv('58', 'VN');
+  if (memo) s += tlv('62', tlv('08', memo));
+  s += '6304';
+  return s + crc16(s).toString(16).toUpperCase().padStart(4, '0');
+}
+
+// ---- QR ----
+const ECC_M = {
+  // version: [dataCodewords, ecCodewordsPerBlock, numBlocks]
+  1: [16, 10, 1], 2: [28, 16, 1], 3: [44, 26, 1], 4: [64, 18, 2], 5: [86, 24, 2],
+  6: [108, 16, 4], 7: [124, 18, 4], 8: [154, 22, 4], 9: [182, 22, 5], 10: [216, 26, 5],
+};
+const ALIGN = {
+  1: [], 2: [6, 18], 3: [6, 22], 4: [6, 26], 5: [6, 30],
+  6: [6, 34], 7: [6, 22, 38], 8: [6, 24, 42], 9: [6, 26, 46], 10: [6, 28, 50],
+};
+
+const GF_EXP = new Uint8Array(512), GF_LOG = new Uint8Array(256);
+(() => {
+  let x = 1;
+  for (let i = 0; i < 255; i++) { GF_EXP[i] = x; GF_LOG[x] = i; x <<= 1; if (x & 0x100) x ^= 0x11d; }
+  for (let i = 255; i < 512; i++) GF_EXP[i] = GF_EXP[i - 255];
+})();
+const gmul = (a, b) => (a === 0 || b === 0) ? 0 : GF_EXP[GF_LOG[a] + GF_LOG[b]];
+
+function rsGenerator(deg) {
+  let poly = [1];
+  for (let i = 0; i < deg; i++) {
+    const next = new Array(poly.length + 1).fill(0);
+    for (let j = 0; j < poly.length; j++) {
+      next[j] ^= poly[j];
+      next[j + 1] ^= gmul(poly[j], GF_EXP[i]);
+    }
+    poly = next;
+  }
+  return poly; // monic, length deg+1
+}
+
+function rsRemainder(data, deg) {
+  const gen = rsGenerator(deg);
+  const rem = new Uint8Array(deg);
+  for (const byte of data) {
+    const factor = byte ^ rem[0];
+    rem.copyWithin(0, 1);
+    rem[deg - 1] = 0;
+    for (let i = 0; i < deg; i++) rem[i] ^= gmul(gen[i + 1], factor);
+  }
+  return rem;
+}
+
+function pickVersion(len) {
+  for (let v = 1; v <= 10; v++) {
+    const [data] = ECC_M[v];
+    const ccBits = v < 10 ? 8 : 16;
+    const capBits = data * 8 - 4 - ccBits;
+    if (capBits >= len * 8) return v;
+  }
+  throw new Error('payload too long for version 10-M: ' + len + ' bytes');
+}
+
+function buildCodewords(bytes, version) {
+  const [dataCw, ecPerBlock, numBlocks] = ECC_M[version];
+  const ccBits = version < 10 ? 8 : 16;
+  const bits = [];
+  const push = (val, n) => { for (let i = n - 1; i >= 0; i--) bits.push((val >>> i) & 1); };
+  push(4, 4);            // byte mode
+  push(bytes.length, ccBits);
+  for (const b of bytes) push(b, 8);
+  const maxBits = dataCw * 8;
+  if (bits.length > maxBits) throw new Error('data overflow');
+  for (let i = 0; i < 4 && bits.length < maxBits; i++) bits.push(0); // terminator
+  while (bits.length % 8 !== 0) bits.push(0);                        // pad to byte
+  const data = [];
+  for (let i = 0; i < bits.length; i += 8) {
+    let b = 0;
+    for (let k = 0; k < 8; k++) b = (b << 1) | bits[i + k];
+    data.push(b);
+  }
+  for (let i = 0; data.length < dataCw; i++) data.push(i % 2 === 0 ? 0xec : 0x11);
+
+  const shortLen = Math.floor(dataCw / numBlocks);
+  const numLong = dataCw % numBlocks;
+  const blocks = [], ecBlocks = [];
+  let pos = 0;
+  for (let i = 0; i < numBlocks; i++) {
+    const len = shortLen + (i >= numBlocks - numLong ? 1 : 0);
+    const blk = data.slice(pos, pos + len);
+    pos += len;
+    blocks.push(blk);
+    ecBlocks.push(rsRemainder(blk, ecPerBlock));
+  }
+  const out = [];
+  const maxLen = Math.max(...blocks.map(b => b.length));
+  for (let i = 0; i < maxLen; i++) for (const b of blocks) if (i < b.length) out.push(b[i]);
+  for (let i = 0; i < ecPerBlock; i++) for (const e of ecBlocks) out.push(e[i]);
+  return out;
+}
+
+function bchFormat(mask) {
+  // ECC level M => ecbits 00
+  const data = mask; // (0 << 3) | mask
+  let rem = data << 10;
+  while (Math.floor(Math.log2(rem)) >= 10) rem ^= 0x537 << (Math.floor(Math.log2(rem)) - 10);
+  return ((data << 10) | rem) ^ 0x5412;
+}
+
+function encodeQR(text, forceMask) {
+  const bytes = Array.from(new TextEncoder().encode(text));
+  const version = pickVersion(bytes.length);
+  const size = version * 4 + 17;
+  const modules = new Int8Array(size * size).fill(-1);
+  const isFunc = new Uint8Array(size * size);
+  const idx = (r, c) => r * size + c;
+  const setF = (r, c, dark) => { modules[idx(r, c)] = dark ? 1 : 0; isFunc[idx(r, c)] = 1; };
+
+  // timing
+  for (let i = 0; i < size; i++) { setF(6, i, i % 2 === 0); setF(i, 6, i % 2 === 0); }
+  // finders (+ separators)
+  for (const [cy, cx] of [[3, 3], [3, size - 4], [size - 4, 3]]) {
+    for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+      const r = cy + dy, c = cx + dx;
+      if (r < 0 || r >= size || c < 0 || c >= size) continue;
+      const d = Math.max(Math.abs(dy), Math.abs(dx));
+      setF(r, c, d !== 2 && d !== 4);
+    }
+  }
+  // alignment
+  const ap = ALIGN[version];
+  for (const r of ap) for (const c of ap) {
+    if ((r === 6 && c === 6) || (r === 6 && c === size - 7) || (r === size - 7 && c === 6)) continue;
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++)
+      setF(r + dy, c + dx, Math.max(Math.abs(dy), Math.abs(dx)) !== 1);
+  }
+  // reserve format areas (dummy)
+  const drawFormat = (mask) => {
+    const bits = bchFormat(mask);
+    const bit = i => (bits >>> i) & 1;
+    for (let i = 0; i <= 5; i++) setF(i, 8, bit(i));
+    setF(7, 8, bit(6)); setF(8, 8, bit(7)); setF(8, 7, bit(8));
+    for (let i = 9; i < 15; i++) setF(8, 14 - i, bit(i));
+    for (let i = 0; i < 8; i++) setF(8, size - 1 - i, bit(i));
+    for (let i = 8; i < 15; i++) setF(size - 15 + i, 8, bit(i));
+    setF(size - 8, 8, 1);
+  };
+  drawFormat(0);
+  // version info
+  if (version >= 7) {
+    let rem = version << 12;
+    while (Math.floor(Math.log2(rem)) >= 12) rem ^= 0x1f25 << (Math.floor(Math.log2(rem)) - 12);
+    const vbits = (version << 12) | rem;
+    for (let i = 0; i < 18; i++) {
+      const b = (vbits >>> i) & 1;
+      const a = size - 11 + (i % 3), bb = Math.floor(i / 3);
+      setF(bb, a, b); setF(a, bb, b);
+    }
+  }
+
+  // data placement
+  const cw = buildCodewords(bytes, version);
+  const dataBits = [];
+  for (const b of cw) for (let i = 7; i >= 0; i--) dataBits.push((b >>> i) & 1);
+  let bi = 0, up = true;
+  for (let col = size - 1; col > 0; col -= 2) {
+    if (col === 6) col = 5;
+    for (let i = 0; i < size; i++) {
+      const r = up ? size - 1 - i : i;
+      for (let k = 0; k < 2; k++) {
+        const c = col - k;
+        if (!isFunc[idx(r, c)]) modules[idx(r, c)] = bi < dataBits.length ? dataBits[bi++] : 0;
+      }
+    }
+    up = !up;
+  }
+  if (bi !== dataBits.length) throw new Error('bit placement mismatch');
+
+  const maskFn = [
+    (r, c) => (r + c) % 2 === 0,
+    (r, c) => r % 2 === 0,
+    (r, c) => c % 3 === 0,
+    (r, c) => (r + c) % 3 === 0,
+    (r, c) => (Math.floor(r / 2) + Math.floor(c / 3)) % 2 === 0,
+    (r, c) => (r * c) % 2 + (r * c) % 3 === 0,
+    (r, c) => ((r * c) % 2 + (r * c) % 3) % 2 === 0,
+    (r, c) => ((r + c) % 2 + (r * c) % 3) % 2 === 0,
+  ];
+
+  const base = modules.slice();
+  let best = null, bestScore = Infinity;
+  for (let m = (forceMask ?? 0); m < 8; m++) {
+    if (forceMask !== undefined && m !== forceMask) continue;
+    const cand = base.slice();
+    for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) {
+      if (!isFunc[idx(r, c)] && maskFn[m](r, c)) cand[idx(r, c)] ^= 1;
+    }
+    // write format bits into candidate (function modules, same positions as drawFormat)
+    const bits = bchFormat(m);
+    const bit = i => (bits >>> i) & 1;
+    const put = (r, c, v) => { cand[idx(r, c)] = v; };
+    for (let i = 0; i <= 5; i++) put(i, 8, bit(i));
+    put(7, 8, bit(6)); put(8, 8, bit(7)); put(8, 7, bit(8));
+    for (let i = 9; i < 15; i++) put(8, 14 - i, bit(i));
+    for (let i = 0; i < 8; i++) put(8, size - 1 - i, bit(i));
+    for (let i = 8; i < 15; i++) put(size - 15 + i, 8, bit(i));
+    put(size - 8, 8, 1);
+    const score = penalty(cand, size);
+    if (score < bestScore) { bestScore = score; best = { modules: cand, mask: m }; }
+  }
+  return { size, modules: best.modules, mask: best.mask, version, payload: text };
+}
+
+function penalty(mod, size) {
+  let score = 0;
+  const at = (r, c) => mod[r * size + c];
+  for (let r = 0; r < size; r++) {
+    let run = 1;
+    for (let c = 1; c < size; c++) {
+      if (at(r, c) === at(r, c - 1)) run++;
+      else { if (run >= 5) score += 3 + run - 5; run = 1; }
+    }
+    if (run >= 5) score += 3 + run - 5;
+  }
+  for (let c = 0; c < size; c++) {
+    let run = 1;
+    for (let r = 1; r < size; r++) {
+      if (at(r, c) === at(r - 1, c)) run++;
+      else { if (run >= 5) score += 3 + run - 5; run = 1; }
+    }
+    if (run >= 5) score += 3 + run - 5;
+  }
+  for (let r = 0; r < size - 1; r++) for (let c = 0; c < size - 1; c++) {
+    const v = at(r, c);
+    if (v === at(r, c + 1) && v === at(r + 1, c) && v === at(r + 1, c + 1)) score += 3;
+  }
+  const seq1 = [1, 0, 1, 1, 1, 0, 1, 0, 0, 0, 0];
+  const seq2 = [0, 0, 0, 0, 1, 0, 1, 1, 1, 0, 1];
+  const match = (get, len) => {
+    for (let i = 0; i + 11 <= len; i++) {
+      let m1 = true, m2 = true;
+      for (let k = 0; k < 11; k++) {
+        const v = get(i + k);
+        if (v !== seq1[k]) m1 = false;
+        if (v !== seq2[k]) m2 = false;
+      }
+      if (m1) score += 40;
+      if (m2) score += 40;
+    }
+  };
+  for (let r = 0; r < size; r++) match(k => at(r, k), size);
+  for (let c = 0; c < size; c++) match(k => at(k, c), size);
+  let dark = 0;
+  for (let i = 0; i < size * size; i++) dark += mod[i];
+  const pct = (dark * 100) / (size * size);
+  score += Math.floor(Math.abs(pct - 50) / 5) * 10;
+  return score;
+}
+
+if (typeof module !== 'undefined') module.exports = { crc16, tlv, vietqrPayload, encodeQR, penalty, buildCodewords, pickVersion };
+
+
+const DEFAULT_BANK = { bin: '', acc: '', label: '', holder: '' };
+function readBank() {
+  const hash = new URLSearchParams(location.hash.slice(1));
+  if (hash.get('acc')) {
+    const cfg = {
+      bin: hash.get('bin') || DEFAULT_BANK.bin,
+      acc: hash.get('acc'),
+      label: hash.get('label') || DEFAULT_BANK.label,
+      holder: hash.get('holder') || DEFAULT_BANK.holder,
+    };
+    try { localStorage.setItem('vietqr.bank', JSON.stringify(cfg)); } catch {}
+    return cfg;
+  }
+  try {
+    const saved = localStorage.getItem('vietqr.bank');
+    if (saved) return JSON.parse(saved);
+  } catch {}
+  return DEFAULT_BANK;
+}
+const BANK = readBank();
+const QUICK = [10000, 20000, 50000, 100000, 200000, 500000];
+const MAX_DIGITS = 12;
+const MEMO_MAX = 25;
+
+const store = {
+  get() { try { return localStorage.getItem('vietqr.memo'); } catch { return null; } },
+  set(v) { try { localStorage.setItem('vietqr.memo', v); } catch {} },
+};
+
+const $ = id => document.getElementById(id);
+const amountEl = $('amount'), memoEl = $('memo'), canvas = $('qr');
+const tagEl = $('tag'), subEl = $('sub'), noteEl = $('note'), phEl = $('placeholder');
+const saveBtn = $('save'), copyBtn = $('copy');
+
+const chips = $('chips');
+for (const v of QUICK) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = v.toLocaleString('vi-VN');
+  b.onclick = () => { amountEl.value = String(v); render(); };
+  chips.appendChild(b);
+}
+
+function digitsOf(str) {
+  return str.replace(/\D+/g, '').replace(/^0+(?=\d)/, '').slice(0, MAX_DIGITS);
+}
+
+const COMBINING = /[\u0300-\u036f]/g;
+function asciiMemo(str) {
+  return str.normalize('NFD').replace(COMBINING, '').replace(/đ/g, 'd').replace(/Đ/g, 'D')
+    .replace(/[^A-Za-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MEMO_MAX);
+}
+
+function formatAmount(digits) {
+  return digits ? Number(digits).toLocaleString('vi-VN') : '';
+}
+
+function render() {
+  const digits = digitsOf(amountEl.value);
+  const formatted = formatAmount(digits);
+  if (amountEl.value !== formatted) amountEl.value = formatted;
+
+  const amount = Number(digits);
+  const rawMemo = memoEl.value;
+  const memo = asciiMemo(rawMemo);
+  const showNote = memo !== rawMemo.replace(/\s+/g, ' ').trim();
+
+  store.set(rawMemo);
+
+  if (!amount || !BANK.acc) {
+    canvas.classList.remove('on');
+    phEl.hidden = false;
+    phEl.textContent = BANK.acc ? 'Nhập số tiền để tạo mã QR' : 'Chưa có số tài khoản nhận tiền';
+    tagEl.hidden = subEl.hidden = noteEl.hidden = true;
+    saveBtn.disabled = copyBtn.disabled = true;
+    return;
+  }
+
+  const payload = vietqrPayload(BANK.acc, BANK.bin, amount, memo);
+  const { size, modules } = encodeQR(payload);
+  const scale = 8, quiet = 4, dim = (size + quiet * 2) * scale;
+  canvas.width = canvas.height = dim;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, dim, dim);
+  ctx.fillStyle = '#000';
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      if (modules[y * size + x]) ctx.fillRect((x + quiet) * scale, (y + quiet) * scale, scale, scale);
+    }
+  }
+
+  canvas.classList.add('on');
+  phEl.hidden = true;
+  tagEl.hidden = subEl.hidden = false;
+  tagEl.textContent = amount.toLocaleString('vi-VN') + ' đ';
+  subEl.textContent = BANK.label + ' · ' + BANK.acc + (memo ? ' · ' + memo : '');
+  noteEl.hidden = !showNote;
+  if (showNote) noteEl.textContent = 'QR dùng nội dung không dấu: “' + memo + '”';
+  saveBtn.disabled = copyBtn.disabled = false;
+  canvas.dataset.payload = payload;
+  canvas.dataset.amount = String(amount);
+}
+
+amountEl.addEventListener('input', render);
+amountEl.addEventListener('keydown', e => { if (e.key === 'Enter') amountEl.blur(); });
+memoEl.addEventListener('input', render);
+
+saveBtn.onclick = () => {
+  if (!canvas.dataset.payload) return;
+  canvas.toBlob(blob => {
+    if (!blob) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'QR-' + canvas.dataset.amount + '.png';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }, 'image/png');
+};
+
+copyBtn.onclick = async () => {
+  const text = canvas.dataset.payload;
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+  }
+  const old = copyBtn.textContent;
+  copyBtn.textContent = 'Đã chép';
+  setTimeout(() => { copyBtn.textContent = old; }, 1200);
+};
+
+$('meta').innerHTML = [[BANK.label, BANK.acc].filter(Boolean).join(' · '), BANK.holder].filter(Boolean).join('<br>');
+memoEl.value = store.get() ?? 'Chuyen khoan';
+const params = new URLSearchParams(location.search);
+if (params.get('amount')) amountEl.value = params.get('amount');
+if (params.get('memo')) memoEl.value = params.get('memo');
+const hashMemo = new URLSearchParams(location.hash.slice(1)).get('memo');
+if (hashMemo) memoEl.value = hashMemo;
+render();
+</script>
+<script>
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>

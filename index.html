@@ -8,70 +8,63 @@
 <title>QR theo số tiền</title>
 <style>
   :root {
-    --fg: #111; --muted: #6b7280; --line: #e5e7eb; --bg: #f6f7f9; --card: #fff; --accent: #0b63f6;
+    --fg: #111; --muted: #6b7280; --line: #e6e8ec; --bg: #f6f7f9; --card: #fff; --accent: #0b63f6;
   }
   @media (prefers-color-scheme: dark) {
     :root { --fg: #f2f2f5; --muted: #9aa1ab; --line: #2a2d33; --bg: #14161a; --card: #1d2026; --accent: #4d8dff; }
   }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; }
   body {
+    margin: 0;
     background: var(--bg); color: var(--fg);
     font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     -webkit-text-size-adjust: 100%;
-    padding: max(16px, env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom));
-    display: flex; justify-content: center;
+    padding: calc(12px + env(safe-area-inset-top)) 14px calc(18px + env(safe-area-inset-bottom));
   }
-  main { width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: 16px; }
-  .qr-card {
-    background: #fff; border-radius: 18px; padding: 14px;
-    display: flex; flex-direction: column; align-items: center; gap: 10px;
-    box-shadow: 0 1px 2px rgba(0,0,0,.06), 0 8px 24px rgba(0,0,0,.06);
-    min-height: 260px; justify-content: center;
+  main { max-width: 420px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+
+  .card {
+    background: var(--card); border-radius: 16px; border: 1px solid var(--line);
+    padding: 14px;
   }
-  canvas { width: 100%; max-width: 300px; height: auto; image-rendering: pixelated; display: none; }
+  .qr-card { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  canvas { width: 100%; max-width: 252px; height: auto; image-rendering: pixelated; display: none; background: #fff; border-radius: 6px; }
   canvas.on { display: block; }
-  .placeholder { color: #8b9096; font-size: 15px; text-align: center; margin: 0; padding: 40px 8px; }
-  .amount-tag { color: #111; font-weight: 600; font-size: 19px; letter-spacing: .2px; margin: 0; }
-  .sub { color: #6b7280; font-size: 13px; margin: 0; text-align: center; }
-  label { display: block; }
-  label > span { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
-  .field {
-    display: flex; align-items: center; gap: 8px;
-    background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px;
-  }
+  .placeholder { color: var(--muted); font-size: 14px; text-align: center; margin: 0; padding: 28px 8px; }
+
+  dl { margin: 0; display: grid; gap: 0; width: 100%; }
+  dl > div { display: flex; align-items: baseline; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); }
+  dl > div:first-child { border-top: 0; padding-top: 0; }
+  dt { flex: 0 0 auto; color: var(--muted); font-size: 13px; }
+  dd { flex: 1; margin: 0; text-align: right; font-weight: 600; font-size: 15px; word-break: break-word; }
+  #d-amount { font-size: 18px; }
+
+  label > span { display: block; font-size: 13px; color: var(--muted); margin: 0 0 6px 4px; }
+  .field { display: flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 13px; padding: 11px 13px; }
   .field:focus-within { border-color: var(--accent); }
-  input {
-    flex: 1; min-width: 0; border: 0; background: transparent; color: var(--fg);
-    font: 600 22px/1.2 inherit; padding: 0; outline: none;
-  }
+  input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--fg); font: 600 21px/1.2 inherit; padding: 0; outline: none; }
   #memo { font-size: 16px; font-weight: 400; }
   .unit { color: var(--muted); font-weight: 600; }
-  .chips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-  .chips button {
-    padding: 9px 6px; border-radius: 999px;
-    border: 1px solid var(--line); background: var(--card); color: var(--fg);
-    font: 500 14px/1 inherit; cursor: pointer;
-  }
-  .chips button:active { transform: scale(.97); }
+
   .actions { display: flex; gap: 8px; }
-  .actions button {
-    flex: 1; padding: 13px; border-radius: 14px; border: 1px solid var(--line);
-    background: var(--card); color: var(--fg); font: 600 15px/1 inherit; cursor: pointer;
-  }
+  .actions button { flex: 1; padding: 13px; border-radius: 13px; border: 1px solid var(--line); background: var(--card); color: var(--fg); font: 600 15px/1 inherit; cursor: pointer; }
   .actions button:disabled { opacity: .45; cursor: default; }
   .actions .primary { background: var(--accent); border-color: transparent; color: #fff; }
-  .meta { margin: 0; text-align: center; font-size: 12px; color: var(--muted); word-break: break-word; }
-  .note { margin: 0; font-size: 12px; color: var(--muted); }
+  .note { margin: 0; font-size: 12px; color: var(--muted); padding: 0 4px; }
 </style>
 </head>
 <body>
 <main>
-  <div class="qr-card">
+  <div class="card qr-card">
     <canvas id="qr" role="img" aria-label="Mã QR chuyển khoản"></canvas>
     <p class="placeholder" id="placeholder">Nhập số tiền để tạo mã QR</p>
-    <p class="amount-tag" id="tag" hidden></p>
-    <p class="sub" id="sub" hidden></p>
+    <dl id="details" hidden>
+      <div><dt>Số tiền</dt><dd id="d-amount"></dd></div>
+      <div><dt>Nội dung CK</dt><dd id="d-memo"></dd></div>
+      <div><dt>Chủ tài khoản</dt><dd id="d-holder"></dd></div>
+      <div><dt>Số tài khoản</dt><dd id="d-acc"></dd></div>
+      <div><dt>Ngân hàng</dt><dd id="d-bank"></dd></div>
+    </dl>
   </div>
 
   <label>
@@ -81,8 +74,6 @@
       <span class="unit">đ</span>
     </div>
   </label>
-
-  <div class="chips" id="chips"></div>
 
   <label>
     <span>Nội dung chuyển khoản</span>
@@ -96,11 +87,10 @@
     <button class="primary" id="save" disabled>Lưu ảnh QR</button>
     <button id="copy" disabled>Sao chép mã</button>
   </div>
-
-  <p class="meta" id="meta"></p>
 </main>
 
 <script>
+
 // VietQR payload + QR encoder (byte mode, ECC level M, versions 1-10).
 // No dependencies. Runs in browser and Bun.
 
@@ -384,7 +374,11 @@ function penalty(mod, size) {
 if (typeof module !== 'undefined') module.exports = { crc16, tlv, vietqrPayload, encodeQR, penalty, buildCodewords, pickVersion };
 
 
+
+
 const DEFAULT_BANK = { bin: '', acc: '', label: '', holder: '' };
+const MAX_DIGITS = 12, MEMO_MAX = 25;
+
 function readBank() {
   const hash = new URLSearchParams(location.hash.slice(1));
   if (hash.get('acc')) {
@@ -403,61 +397,43 @@ function readBank() {
   } catch {}
   return DEFAULT_BANK;
 }
-const BANK = readBank();
-const QUICK = [10000, 20000, 50000, 100000, 200000, 500000];
-const MAX_DIGITS = 12;
-const MEMO_MAX = 25;
 
+const BANK = readBank();
+const $ = id => document.getElementById(id);
 const store = {
-  get() { try { return localStorage.getItem('vietqr.memo'); } catch { return null; } },
-  set(v) { try { localStorage.setItem('vietqr.memo', v); } catch {} },
+  getMemo() { try { return localStorage.getItem('vietqr.memo'); } catch { return null; } },
+  setMemo(v) { try { localStorage.setItem('vietqr.memo', v); } catch {} },
 };
 
-const $ = id => document.getElementById(id);
 const amountEl = $('amount'), memoEl = $('memo'), canvas = $('qr');
-const tagEl = $('tag'), subEl = $('sub'), noteEl = $('note'), phEl = $('placeholder');
+const detailsEl = $('details'), phEl = $('placeholder'), noteEl = $('note');
 const saveBtn = $('save'), copyBtn = $('copy');
-
-const chips = $('chips');
-for (const v of QUICK) {
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.textContent = v.toLocaleString('vi-VN');
-  b.onclick = () => { amountEl.value = String(v); render(); };
-  chips.appendChild(b);
-}
 
 function digitsOf(str) {
   return str.replace(/\D+/g, '').replace(/^0+(?=\d)/, '').slice(0, MAX_DIGITS);
 }
 
-const COMBINING = /[\u0300-\u036f]/g;
 function asciiMemo(str) {
-  return str.normalize('NFD').replace(COMBINING, '').replace(/đ/g, 'd').replace(/Đ/g, 'D')
+  return str.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D')
     .replace(/[^A-Za-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MEMO_MAX);
-}
-
-function formatAmount(digits) {
-  return digits ? Number(digits).toLocaleString('vi-VN') : '';
 }
 
 function render() {
   const digits = digitsOf(amountEl.value);
-  const formatted = formatAmount(digits);
+  const formatted = digits ? Number(digits).toLocaleString('vi-VN') : '';
   if (amountEl.value !== formatted) amountEl.value = formatted;
 
   const amount = Number(digits);
   const rawMemo = memoEl.value;
   const memo = asciiMemo(rawMemo);
-  const showNote = memo !== rawMemo.replace(/\s+/g, ' ').trim();
-
-  store.set(rawMemo);
+  store.setMemo(rawMemo);
 
   if (!amount || !BANK.acc) {
     canvas.classList.remove('on');
+    detailsEl.hidden = true;
     phEl.hidden = false;
     phEl.textContent = BANK.acc ? 'Nhập số tiền để tạo mã QR' : 'Chưa có số tài khoản nhận tiền';
-    tagEl.hidden = subEl.hidden = noteEl.hidden = true;
+    noteEl.hidden = true;
     saveBtn.disabled = copyBtn.disabled = true;
     return;
   }
@@ -476,13 +452,19 @@ function render() {
     }
   }
 
+  $('d-amount').textContent = amount.toLocaleString('vi-VN') + ' đ';
+  $('d-memo').textContent = memo || '—';
+  $('d-holder').textContent = BANK.holder || '—';
+  $('d-acc').textContent = BANK.acc;
+  $('d-bank').textContent = BANK.label || '—';
+
+  const stripped = memo !== rawMemo.replace(/\s+/g, ' ').trim();
+  noteEl.hidden = !stripped;
+  if (stripped) noteEl.textContent = 'QR dùng nội dung không dấu: “' + memo + '”';
+
   canvas.classList.add('on');
+  detailsEl.hidden = false;
   phEl.hidden = true;
-  tagEl.hidden = subEl.hidden = false;
-  tagEl.textContent = amount.toLocaleString('vi-VN') + ' đ';
-  subEl.textContent = BANK.label + ' · ' + BANK.acc + (memo ? ' · ' + memo : '');
-  noteEl.hidden = !showNote;
-  if (showNote) noteEl.textContent = 'QR dùng nội dung không dấu: “' + memo + '”';
   saveBtn.disabled = copyBtn.disabled = false;
   canvas.dataset.payload = payload;
   canvas.dataset.amount = String(amount);
@@ -522,16 +504,13 @@ copyBtn.onclick = async () => {
   setTimeout(() => { copyBtn.textContent = old; }, 1200);
 };
 
-$('meta').innerHTML = [[BANK.label, BANK.acc].filter(Boolean).join(' · '), BANK.holder].filter(Boolean).join('<br>');
-memoEl.value = store.get() ?? 'Chuyen khoan';
-const params = new URLSearchParams(location.search);
-if (params.get('amount')) amountEl.value = params.get('amount');
-if (params.get('memo')) memoEl.value = params.get('memo');
+memoEl.value = store.getMemo() ?? 'Chuyen khoan';
 const hashMemo = new URLSearchParams(location.hash.slice(1)).get('memo');
 if (hashMemo) memoEl.value = hashMemo;
+const searchAmount = new URLSearchParams(location.search).get('amount');
+if (searchAmount) amountEl.value = searchAmount;
 render();
-</script>
-<script>
+
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
 </body>
